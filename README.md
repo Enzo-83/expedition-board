@@ -17,6 +17,29 @@ overlap grid runs over real dates a week at a time, dims everything no GM can ru
 **party picker** narrows it to a chosen set of characters — ringed cells are dates where all of
 their players are free, with one click to request an expedition there or (for a GM) post one.
 
+## Layout rule: *Who's free when* stays on screen
+
+On the three-column layout (windows 1360px and wider), **the whole *Who's free when* panel must
+be visible when the board loads, without scrolling** — from its heading down to the last row of
+*Best dates*. It is the GM's planning tool, and the right-hand rail is the only place it lives.
+
+**Nothing goes above it in the rail.** A new rail panel goes below it. Anything that has to be
+seen first belongs somewhere else — the board column, or the strip under the masthead — not on
+top of the grid. There is no height to spare: the masthead, the notice strip and the panel
+itself take nearly all of a 900px-tall window.
+
+**The check**, before shipping any change to the rail, the masthead or the notice strip: open the
+**live** board at **1600 × 900** (Chrome DevTools → device toolbar → Responsive), signed in, and
+confirm the last *Best dates* row is on screen without scrolling. Don't check with `?demo` — its
+sample Broadsheet issue has no cover image, so it understates the height of a real one.
+
+This has broken twice, both times by a panel added above the grid by a session that had not seen
+the requirement: Dispatches in September 2026 (977px tall; it pushed the grid 245px below the
+fold at 1600 × 900), and the Broadsheet in October 2026.
+
+Narrower windows are exempt: between 820 and 1359px the rail sits below the board in two
+columns, and on a phone everything stacks.
+
 ## Announcements
 
 A GM-written notice strip sits directly under the masthead — one line on a desktop, wrapping on
