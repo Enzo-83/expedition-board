@@ -150,15 +150,9 @@
   </section>
 
   <div class="area-rail">
-    <!-- ===== The Broadsheet — The Quill, Claw & Kaboodle ===== -->
-    <section class="panel paper" id="paper" aria-labelledby="paper-h" hidden>
-      <div class="panel__head">
-        <h2 id="paper-h">The Broadsheet</h2>
-        <span class="paper__tag" id="paper-tag"></span>
-      </div>
-      <div class="panel__body" id="paper-body"></div>
-      <p class="paper__foot" id="paper-foot" hidden></p>
-    </section>
+    <!-- Who's free when is FIRST in this rail on purpose: nothing goes above it, and a new
+         panel goes below it. On the three-column layout the whole panel must be on screen
+         when the board loads. See README → "Layout rule". -->
     <!-- ===== Network overlap ===== -->
     <section class="panel" aria-labelledby="overlap-h">
       <div class="panel__head">
@@ -191,6 +185,17 @@
           <ol id="best-windows" class="best__list"></ol>
         </div>
       </div>
+    </section>
+    <!-- ===== The Broadsheet — The Quill, Claw & Kaboodle ===== -->
+    <!-- Below the grid, not above it. A new issue still gets the top of the page: posting one
+         puts a seven-day notice in the strip under the masthead, linking down to this panel. -->
+    <section class="panel paper" id="paper" aria-labelledby="paper-h" hidden>
+      <div class="panel__head">
+        <h2 id="paper-h">The Broadsheet</h2>
+        <span class="paper__tag" id="paper-tag"></span>
+      </div>
+      <div class="panel__body" id="paper-body"></div>
+      <p class="paper__foot" id="paper-foot" hidden></p>
     </section>
     <!-- ===== Dispatches ===== -->
     <section class="panel" aria-labelledby="disp-h">

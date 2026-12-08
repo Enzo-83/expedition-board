@@ -81,9 +81,11 @@ A request whose date has passed opens on tomorrow instead, and the note says to 
 
 ## The Broadsheet
 
-*The Quill, Claw & Kaboodle*, the campaign's in-world paper, sits at the top of the right-hand rail,
-beside **Upcoming expeditions**; on a phone it moves up under **Signed in**, because the rail would
-otherwise fall to the bottom of the page. It shows the newest issue — page-one cover, masthead,
+*The Quill, Claw & Kaboodle*, the campaign's in-world paper, sits in the right-hand rail directly
+under **Who's free when** — not above it; see the layout rule. A new issue still gets the top of the
+page, through the seven-day notice that posting it puts in the strip under the masthead. On a phone
+the paper moves up under **Signed in**, because the rail would otherwise fall to the bottom of the
+page. It shows the newest issue — page-one cover, masthead,
 in-world date, up to three headlines and **Read the issue** — with back issues behind a fold.
 Players see nothing until an issue exists; a GM sees the panel empty, with **Post an issue**.
 
