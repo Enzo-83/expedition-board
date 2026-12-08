@@ -32,7 +32,7 @@ class FirebaseAdapter {
     this._blank();
   }
   _blank() {
-    this.state = { me: null, players: [], gmUids: [], sessions: [], dispatches: [], announcements: [], issues: [] };
+    this.state = { me: null, players: [], gmUids: [], inactiveUids: [], members: [], sessions: [], dispatches: [], announcements: [], issues: [] };
     this.ready = { players: false, sessions: false, dispatches: false, config: false, announcements: false, issues: false };
   }
 
@@ -51,6 +51,24 @@ class FirebaseAdapter {
     const F = this.F;
     let firstRun = false;
     try {
+      // The allowlist entry decides everything else, so read it first. A player can always read
+      // their own entry, even deactivated, so they are told that here instead of failing later
+      // on a profile they may no longer read.
+      const alRef = F.doc(this.db, 'allowlist', user.email || '-');
+      const al = await F.getDoc(alRef);
+      if (!al.exists()) { fail({ code: 'permission-denied' }); return; }
+      const entry = al.data();
+      if (entry.inactive === true) {
+        this.onStatus({ mode: 'firebase', connected: false, user: who,
+          error: `${who.email || who.name} has been deactivated on this board. If that's a mistake, ask the GM to reactivate it.` });
+        return;
+      }
+      // GM status lives on the allowlist entry (set by the project owner), never on the profile.
+      this.gm = entry.gm === true;
+      // Record which account is theirs, once, so the GM's Players panel can match this entry to
+      // a profile. Best effort: nothing else depends on it.
+      if (!entry.uid) { try { await F.updateDoc(alRef, { uid: user.uid }); } catch (e) { /* ignore */ } }
+
       const ref = F.doc(this.db, 'players', user.uid);
       const snap = await F.getDoc(ref);
       if (!snap.exists()) {
@@ -58,12 +76,12 @@ class FirebaseAdapter {
         await F.setDoc(ref, {
           name: user.displayName || 'New player', handle: (user.email || '').split('@')[0], discord: '', role: 'Player',
           characters: [], availability: [], exceptions: {}, watching: [], prefs: { alertOnOpenSeat: true, browserAlerts: false },
-          readAt: Date.now(), createdAt: Date.now(),
+          readAt: Date.now(), createdAt: Date.now(), lastSeen: Date.now(),
         });
+      } else if (!(snap.data().lastSeen > Date.now() - 3600e3)) {
+        // At most once an hour, so a page refresh is not a write that re-renders every open board.
+        try { await F.updateDoc(ref, { lastSeen: Date.now() }); } catch (e) { /* ignore */ }
       }
-      // GM status lives on the allowlist entry (set by the project owner), never on the profile.
-      const al = await F.getDoc(F.doc(this.db, 'allowlist', user.email || '-'));
-      this.gm = !!(al.exists() && al.data().gm === true);
       if (this.gm) {
         await F.setDoc(F.doc(this.db, 'config', 'board'),
           { gmUids: F.arrayUnion(user.uid), gmNames: { [user.uid]: user.displayName || 'GM' } }, { merge: true });
@@ -99,8 +117,19 @@ class FirebaseAdapter {
     }));
     this.unsubs.push(F.onSnapshot(F.doc(this.db, 'config', 'board'), d => {
       this.state.gmUids = (d.exists() && d.data().gmUids) || [];
+      this.state.inactiveUids = (d.exists() && d.data().inactiveUids) || [];
       this.ready.config = true; this._emit();
     }, fail));
+    // GM only, and soft: the Players panel is a tool, not something the board needs to render.
+    if (this.gm) {
+      this.unsubs.push(F.onSnapshot(F.collection(this.db, 'allowlist'), qs => {
+        this.state.members = qs.docs.map(d => Object.assign({ email: d.id }, d.data()));
+        this._emit();
+      }, err => {
+        console.warn('Players list unavailable:', err && err.message);
+        this.state.members = []; this._emit();
+      }));
+    }
     this.onStatus({ mode: 'firebase', connected: true, user: who, firstRun });
   }
 
@@ -110,6 +139,23 @@ class FirebaseAdapter {
     if (this.state.me && r.players && r.sessions && r.dispatches && r.config && r.announcements && r.issues) this.onState(this.state);
   }
   _stop() { this.unsubs.forEach(u => { try { u(); } catch (e) { /* ignore */ } }); this.unsubs = []; }
+
+  // GM: put someone on the allowlist. Refuses an address already there, active or not.
+  async addPlayer(email, name) {
+    const F = this.F, ref = F.doc(this.db, 'allowlist', email);
+    if ((await F.getDoc(ref)).exists()) throw new Error(`${email} is already on the list.`);
+    await F.setDoc(ref, { name, addedAt: Date.now(), addedBy: this.user.uid });
+  }
+  // GM: deactivate or reactivate. The allowlist flag is what locks them out (the rules read it);
+  // inactiveUids is what hides them on everyone's board (players cannot read the allowlist).
+  // One batch, so the two can never disagree.
+  async setInactive(email, uid, inactive) {
+    const F = this.F, b = F.writeBatch(this.db);
+    b.update(F.doc(this.db, 'allowlist', email), { inactive: !!inactive, inactiveAt: inactive ? Date.now() : null });
+    if (uid) b.set(F.doc(this.db, 'config', 'board'),
+      { inactiveUids: inactive ? F.arrayUnion(uid) : F.arrayRemove(uid) }, { merge: true });
+    await b.commit();
+  }
   _me() { return this.F.doc(this.db, 'players', this.user.uid); }
   _sess(id) { return this.F.doc(this.db, 'sessions', id); }
   _entryFor(ch) { return { charId: ch.id, uid: this.user.uid, name: ch.name, level: ch.level, owner: this.state.me.name }; }

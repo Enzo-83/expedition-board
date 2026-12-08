@@ -101,6 +101,32 @@ from the board only; the file stays on the Forge, and the feed line stays in the
 ⚠️ **Deploy the rules before the site.** The issues listener is soft — refused, it leaves the panel
 empty rather than failing the board — but only the new rules let a GM post.
 
+## Players: adding and deactivating (GM)
+
+**Players**, in the GM panel, opens the allowlist as a list: every account that may sign in, with
+the name they chose (and yours for them, when it differs — that's what tells two Chrises apart),
+their characters, and when they were last seen. It is a dialog, not a rail panel, so it costs the
+layout nothing.
+
+- **Add player** takes a Google address and a name. The board does not e-mail anyone; send them the
+  link. Addresses are stored lower-case, because the rules compare them exactly.
+- **Deactivate** locks someone out and drops them from every count on the board — the grid, the
+  party picker, Best dates. Their profile is kept, so **Reactivate** brings everything back as it
+  was. Their names on past rosters are history and never change. A seat they still hold on an
+  upcoming expedition or proposal is released or kept according to `seatsToRelease()` in `app.js`.
+- A GM cannot deactivate another GM or themselves, and nothing on the board can grant GM status —
+  that stays a console job.
+
+**How it is enforced.** The rules' `allowed()`, which every collection already checks, refuses an
+allowlist entry marked `inactive`, so a deactivated player is locked out of everything at once and
+told so when they sign in. Players cannot read the allowlist, so the board also keeps the
+deactivated uids in `config/board.inactiveUids`; both are written in one batch, so they never
+disagree.
+
+**Matching an entry to a profile.** Profiles never carry e-mail addresses, because every member
+can read every profile. Instead each allowlist entry records its owner's uid the first time they
+sign in. An entry with no uid yet shows as *hasn't signed in yet*.
+
 ## Availability
 
 Availability resolves in three layers, most specific first:
@@ -204,10 +230,10 @@ couple of dozen players will not get near them.
    Then Authentication → Settings → **Authorized domains** → add `<you>.github.io`.
 4. **Firestore Database** → Create database → *production mode* → pick a region near your players.
 5. Firestore → **Rules** → replace the contents with `firestore.rules` from this folder → Publish.
-6. Firestore → **Data** → Start collection `allowlist`. For each player, add a document whose
-   **Document ID is their Google e-mail address** (the fields can be empty, or `{ name: "…" }` for
-   your own reference). Include yourself, and give every GM's entry a boolean field **`gm: true`**
-   — that flag is what unlocks the GM view and the GM-only writes in the rules.
+6. Firestore → **Data** → Start collection `allowlist`. Add **yourself**: a document whose
+   **Document ID is your Google e-mail address**, with `name` and a boolean **`gm: true`** — that
+   flag is what unlocks the GM view and the GM-only writes in the rules, and it can only be set
+   here. Everyone else you can add from the board afterwards (**Players**, in the GM panel).
 7. Push `js/firebase-config.js` and reload the site. The masthead shows **Live** once you are
    signed in; a first sign-in opens the profile dialog to name yourself and add characters.
 
@@ -250,13 +276,16 @@ so two players racing for the last seat cannot both get it.
 
 ### Data model (Firestore)
 
-- `players/{uid}` — `name, handle, discord, role, characters[{id,name,class,level}], availability["mon-eve", …], exceptions{"2026-09-17-eve": false}, gcalBusy["2026-09-17-eve", …], gcalSyncedAt, watching[sessionId], prefs, readAt`
+- `players/{uid}` — `name, handle, discord, role, characters[{id,name,class,level}], availability["mon-eve", …], exceptions{"2026-09-17-eve": false}, gcalBusy["2026-09-17-eve", …], gcalSyncedAt, watching[sessionId], prefs, readAt, lastSeen` (lastSeen at most once an hour)
 - `sessions/{id}` — `status (proposed|scheduled|cancelled), title, region, notes, party[{charId, uid, name, level, owner}], locked, postedAt`;
   proposals add `proposerUid, proposer`; scheduled ones add `gm, gmUid, date "YYYY-MM-DD", block, seats, minLevel, maxLevel`, and `gcalEventId` once the GM's calendar holds it
 - `dispatches/{id}` — `ts, kind (proposal|new|scheduled|cancelled|lock|seat|open|full|avail|request|note), text, uid, sessionId?, date?, block?, party?[uid]`
 - `announcements/{id}` — `text, until "YYYY-MM-DD", ts, uid, author`; GM-only write
-- `allowlist/{email}` — presence admits the account; `gm: true` makes it a GM
-- `config/board` — `gmUids[]`, written by GMs on sign-in so every client can dim the grid outside their windows
+- `allowlist/{email}` — presence admits the account; `gm: true` makes it a GM (console only);
+  `inactive: true, inactiveAt` deactivates it; `uid` is written once by its owner at sign-in;
+  `name, addedAt, addedBy` when a GM added it from the board. Doc IDs are lower-case.
+- `config/board` — `gmUids[]`, written by GMs on sign-in so every client can dim the grid outside their windows;
+  `inactiveUids[]`, the deactivated players every client leaves out of its counts
 
 ### Rules the board enforces
 

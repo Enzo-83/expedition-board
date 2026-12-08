@@ -71,7 +71,10 @@
       <div class="gm-note gm-only">
         <p>You run the table. Players propose expeditions and join them; you schedule the ones you will run, post your own, and keep the rosters honest.</p>
         <p class="gm-note__stat"><strong id="gm-proposals">0</strong><span>waiting for a GM</span></p>
-        <button type="button" class="btn btn--sm" data-action="announce-open">Post an announcement</button>
+        <div class="row">
+          <button type="button" class="btn btn--sm" data-action="announce-open">Post an announcement</button>
+          <button type="button" class="btn btn--sm" data-action="players-open">Players</button>
+        </div>
       </div>
       <div class="panel__sub player-only">
         <span class="label">Active roster</span>
@@ -302,6 +305,25 @@
 </dialog>
 
 <!-- ===== Announcements (GM) ===== -->
+<!-- ===== Players: who may sign in (GM) ===== -->
+<dialog id="players-dialog" aria-labelledby="players-h">
+  <div class="dialog__head">
+    <h2 id="players-h">Players</h2>
+    <span class="label">GM tools</span>
+  </div>
+  <form id="players-form" class="form" novalidate>
+    <label class="field"><span>Google e-mail</span><input name="email" type="email" maxlength="120" placeholder="name@gmail.com" autocomplete="off"></label>
+    <label class="field"><span>Name</span><input name="name" maxlength="60" placeholder="As you know them"></label>
+    <p class="hint hint--inline announce__hint">They sign in with that Google account and set up their own characters. Deactivating someone locks them out and takes them off every count on the board; their profile is kept, so you can bring them back.</p>
+    <p class="form__error full" id="players-error" role="alert" hidden></p>
+    <div class="form__actions">
+      <button type="button" class="btn btn--ghost" data-action="players-close">Close</button>
+      <button type="submit" class="btn btn--primary">Add player</button>
+    </div>
+  </form>
+  <div class="members" id="players-lists"></div>
+</dialog>
+
 <dialog id="announce-dialog" aria-labelledby="announce-h">
   <div class="dialog__head">
     <h2 id="announce-h">Announcements</h2>

@@ -7,19 +7,22 @@ rules_version = '2';
 // Access model: anyone can sign in with Google, but only accounts whose e-mail appears as a
 // document ID in the `allowlist` collection can read or write anything. An allowlist entry
 // with `gm: true` marks a GM — the only accounts that can post dated expeditions, schedule a
-// proposal, lock or cancel one, or remove someone from a roster.
+// proposal, lock or cancel one, or remove someone from a roster. An entry with
+// `inactive: true` is a deactivated player: locked out of everything, profile kept.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
     function email() { return request.auth.token.email; }
+    function entry() { return get(/databases/$(database)/documents/allowlist/$(email())); }
+    // Every collection gates on this, so deactivating someone here locks them out everywhere.
     function allowed() {
       return signedIn() && email() != null
-        && exists(/databases/$(database)/documents/allowlist/$(email()));
+        && exists(/databases/$(database)/documents/allowlist/$(email()))
+        && entry().data.get('inactive', false) != true;
     }
     function isGM() {
-      return allowed()
-        && get(/databases/$(database)/documents/allowlist/$(email())).data.gm == true;
+      return allowed() && entry().data.get('gm', false) == true;
     }
     function changesOnly(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
@@ -30,13 +33,37 @@ service cloud.firestore {
         || (request.resource.data.seats is int && request.resource.data.seats >= 1 && request.resource.data.seats <= 8);
     }
 
-    // Players may check only their own allowlist entry; only the console (or the CLI) writes here.
+    // Who may sign in. A player reads only their own entry — even when deactivated, so the board
+    // can tell them so. A GM reads every entry (the Players panel). GM status is granted only
+    // from the console or the CLI; nothing here can set `gm`.
     match /allowlist/{e} {
-      allow read: if signedIn() && email() == e;
-      allow write: if false;
+      allow read: if (signedIn() && email() == e) || isGM();
+      // A GM adds a player: a name and nothing else. Doc IDs stay lower-case, because the
+      // e-mail Google signs people in with is compared against them exactly.
+      allow create: if isGM()
+        && e == e.lower()
+        && request.resource.data.keys().hasOnly(['name', 'addedAt', 'addedBy'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+        && request.resource.data.addedBy == request.auth.uid;
+      allow update: if
+        // A GM deactivates or reactivates a player — never a GM, and never their own entry.
+        (isGM()
+          && changesOnly(['inactive', 'inactiveAt'])
+          && resource.data.get('gm', false) != true
+          && e != email())
+        // A player records which account is theirs, once, so the Players panel can match an
+        // entry to a profile without profiles carrying e-mail addresses everyone could read.
+        || (signedIn() && email() == e
+          && changesOnly(['uid'])
+          && request.resource.data.uid == request.auth.uid
+          && resource.data.get('uid', null) == null);
+      allow delete: if false;
     }
 
-    // Board-wide settings (who the GMs are). Readable by the network, written by GMs.
+    // Board-wide settings: who the GMs are (gmUids) and who is deactivated (inactiveUids), so
+    // every client can hide departed players without reading the allowlist. Readable by the
+    // network, written by GMs.
     match /config/{doc} {
       allow read: if allowed();
       allow write: if isGM();

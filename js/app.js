@@ -68,6 +68,7 @@
     const keep = d ? (d.slot ? `[data-slot="${d.slot}"]` : d.ex ? `[data-ex="${d.ex}"]` : d.filter ? `[data-filter="${d.filter}"]` : d.watch ? `[data-watch="${d.watch}"]` : d.char ? `[data-char="${d.char}"]` : null) : null;
     renderUser(); renderRoster(); renderAvailability(); renderBoard(); renderPaper(); renderAnnounce(); renderDispatches(); renderOverlap(); renderMeta(); renderArm();
     if (KS.renderGcal) KS.renderGcal();
+    if ($('#players-dialog').open) renderPlayersList();      // keep an open Players panel current
     if (KS.renderDiscord) KS.renderDiscord();
     if (keep) { const el = $(keep); if (el) el.focus({ preventScroll: true }); }
   }
@@ -388,6 +389,105 @@
     });
   }
 
+  // ---- Players panel (GM) -------------------------------------------------
+  // The allowlist, joined to profiles by uid (each entry records its owner's uid at sign-in;
+  // profiles never carry e-mail addresses, because every member can read every profile).
+  // Deactivating locks a player out through the rules and drops them from every count on the
+  // board. Their profile is kept, so reactivating brings everything back as it was.
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const memberRows = () => (S.members || []).map(r => {
+    const p = !r.uid ? null : r.uid === S.me.uid ? S.me : (S.players || []).find(x => x.uid === r.uid) || null;
+    return Object.assign({}, r, { profile: p });
+  });
+  const memberName = r => r.profile ? r.profile.name : r.name;
+
+  function openPlayers() {
+    $('#players-form').reset(); $('#players-error').hidden = true;
+    renderPlayersList();
+    $('#players-dialog').showModal();
+  }
+  function renderPlayersList() {
+    const rows = memberRows().sort((a, b) => memberName(a).localeCompare(memberName(b)));
+    const on = rows.filter(r => !r.inactive), gone = rows.filter(r => r.inactive);
+    const line = r => {
+      const p = r.profile, label = memberName(r);
+      const chars = p && (p.characters || []).length ? p.characters.map(c => `${c.name} (${c.level})`).join(', ') : '';
+      const seen = r.inactive && r.inactiveAt ? `deactivated ${relTime(r.inactiveAt)}`
+        : p && p.lastSeen ? `last seen ${relTime(p.lastSeen)}` : r.uid ? '' : 'hasn’t signed in yet';
+      // Your own label for them, when it differs from the name they chose — "Chris B." is what
+      // tells two Chrises apart.
+      const yours = r.name && r.name !== label ? ` <span class="members__alias">(${esc(r.name)})</span>` : '';
+      const act = r.gm ? '<span class="members__tag">GM</span>'
+        : r.inactive ? `<button type="button" class="btn btn--sm" data-action="player-reactivate" data-email="${esc(r.email)}">Reactivate</button>`
+        : `<button type="button" class="btn btn--sm btn--ghost" data-action="player-deactivate" data-email="${esc(r.email)}">Deactivate</button>`;
+      return `<li><span class="members__who"><strong>${esc(label)}</strong>${yours}<small>${esc([r.email, chars, seen].filter(Boolean).join(' · '))}</small></span>${act}</li>`;
+    };
+    $('#players-lists').innerHTML =
+      `<span class="label">On the board · ${on.length}</span><ul>${on.map(line).join('') || '<li class="empty-line">Nobody yet.</li>'}</ul>`
+      + (gone.length ? `<span class="label">Deactivated · ${gone.length}</span><ul class="members__gone">${gone.map(line).join('')}</ul>` : '');
+  }
+  async function submitPlayers(e) {
+    e.preventDefault();
+    const f = e.target, err = $('#players-error');
+    const email = $('[name=email]', f).value.trim().toLowerCase(), name = $('[name=name]', f).value.trim();
+    const problem = !EMAIL_RE.test(email) ? 'That doesn’t look like an e-mail address.'
+      : !name ? 'Give them a name you’ll recognise.' : name.length > 60 ? 'Keep the name under 60 characters.' : null;
+    if (problem) { err.textContent = problem; err.hidden = false; return; }
+    try {
+      await A.addPlayer(email, name);
+      f.reset(); err.hidden = true;
+      toast(`${name} can now sign in with ${email}. The board doesn’t e-mail them — send them the link.`, 'ok');
+      renderPlayersList();
+    } catch (ex) { err.textContent = ex.message || 'Could not add them.'; err.hidden = false; }
+  }
+
+  // When a GM deactivates someone, this decides which of their live seats to give back.
+  // `seated` is every session they're still on that hasn't happened yet: scheduled expeditions
+  // (s.status 'scheduled', with s.date, s.title, s.locked) and open proposals (s.status
+  // 'proposed', no date). Return the ids of the sessions to take them off; any seat not
+  // returned stays held in their name. Past rosters are never touched — that is history.
+  function seatsToRelease(seated) {
+    // The GM's policy: release every seat except on a locked roster. A lock means the GM has
+    // finalised that party, so those seats are left for the GM to settle by hand. Proposals are
+    // never locked, so a departing player always leaves those.
+    return seated.filter(s => !s.locked).map(s => s.id);
+  }
+
+  function deactivate(email) {
+    const r = memberRows().find(x => x.email === email); if (!r || r.gm) return;
+    const name = memberName(r);
+    const seated = r.uid ? live().filter(s => !R.isPast(s) && (s.party || []).some(e => e.uid === r.uid)) : [];
+    const held = seated.length ? ` They hold ${seated.length} seat${seated.length === 1 ? '' : 's'}.` : '';
+    confirmTwice('deact:' + email, `Deactivate ${name}? They’re locked out and drop off the board; their profile is kept.${held}`, async () => {
+      try {
+        // Seats first: if the flag went first and a release then failed, they'd be locked out
+        // and still holding a seat nobody can see them in.
+        const chosen = seatsToRelease(seated);
+        const release = new Set(Array.isArray(chosen) ? chosen : []);
+        for (const s of seated) {
+          if (!release.has(s.id)) continue;
+          const e = s.party.find(x => x.uid === r.uid);
+          await gmRemove(s.id, e.charId, r.uid);
+        }
+        await A.setInactive(email, r.uid || null, true);
+        // Name any seat the policy kept, or it would sit there unnoticed in a departed player's name.
+        const kept = seated.filter(s => !release.has(s.id));
+        toast(`${name} is deactivated.` + (kept.length
+          ? ` Still seated on ${kept.map(s => `“${s.title}”`).join(', ')} — take them off there by hand if you want.`
+          : ''), kept.length ? 'hint' : 'ok');
+        renderPlayersList();
+      } catch (err) { toast(err.message || 'Could not deactivate them.', 'no'); }
+    });
+  }
+  async function reactivate(email) {
+    const r = memberRows().find(x => x.email === email); if (!r) return;
+    try {
+      await A.setInactive(email, r.uid || null, false);
+      toast(`${memberName(r)} is back on the board.`, 'ok');
+      renderPlayersList();
+    } catch (err) { toast(err.message || 'Could not reactivate them.', 'no'); }
+  }
+
 
   // ---- The Broadsheet -----------------------------------------------------
   // The Quill, Claw & Kaboodle, beside the board. Issues live in Foundry as PDF journal pages;
@@ -524,9 +624,12 @@
   // all of them are free. Cells no GM can run are dimmed.
   const partyKey = (uid, charId) => `${uid}:${charId || ''}`;
   function peopleList() {
+    // Deactivated players drop out here, and so out of everything that counts people: the grid,
+    // the party picker, Best dates. Their names on past rosters stay — that is history.
+    const gone = new Set(S.inactiveUids || []);
     return [
       Object.assign({}, S.me, { me: true, name: S.me.name, characters: S.me.characters || [] }),
-      ...S.players.filter(p => p.uid !== S.me.uid).map(p => Object.assign({}, p, { me: false, name: p.name || 'Unnamed', characters: p.characters || [] })),
+      ...S.players.filter(p => p.uid !== S.me.uid && !gone.has(p.uid)).map(p => Object.assign({}, p, { me: false, name: p.name || 'Unnamed', characters: p.characters || [] })),
     ];
   }
   const isGMuid = p => p.gm || gmUids().includes(p.uid);
@@ -1128,6 +1231,10 @@
       case 'announce-open': openAnnounce(); break;
       case 'announce-close': $('#announce-dialog').close(); break;
       case 'announce-remove': removeAnnounce(el.dataset.ann); break;
+      case 'players-open': openPlayers(); break;
+      case 'players-close': $('#players-dialog').close(); break;
+      case 'player-deactivate': deactivate(el.dataset.email); break;
+      case 'player-reactivate': reactivate(el.dataset.email); break;
       case 'paper-open': openPaper(); break;
       case 'paper-close': $('#paper-dialog').close(); break;
       case 'paper-remove': removePaper(el.dataset.issue); break;
@@ -1158,6 +1265,7 @@
   $('#announce').addEventListener('focusin', () => { announcePaused = true; });
   $('#announce').addEventListener('focusout', () => { announcePaused = false; });
   $('#announce-form').addEventListener('submit', submitAnnounce);
+  $('#players-form').addEventListener('submit', submitPlayers);
   $('#paper-form').addEventListener('submit', submitPaper);
   // The back-issue fold survives re-renders ('toggle' does not bubble, so listen on capture).
   document.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('paper__back')) ui.paperBack = e.target.open; }, true);

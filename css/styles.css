@@ -121,6 +121,20 @@ strong { font-weight: 600; }
 .announce__manage li small { display: block; color: var(--ink-3); margin-top: 1px; }
 .announce__manage .empty-line { padding: 8px 9px; color: var(--ink-3); font-size: 12.5px; }
 
+/* Players panel (GM): who may sign in, with a deactivate switch per player. Deactivated rows are
+   muted rather than struck through — it can be undone. */
+.members { padding: 0 18px 18px; display: grid; gap: 6px; }
+.members ul { border: 1px solid var(--hair); max-height: 46vh; overflow-y: auto; }
+.members li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--hair); font-size: 13px; }
+.members li:last-child { border-bottom: 0; }
+.members__who { flex: 1; min-width: 0; }
+.members__who small { display: block; color: var(--ink-3); margin-top: 1px; overflow-wrap: anywhere; }
+.members__alias { color: var(--ink-3); font-weight: 400; }
+.members__tag { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--crimson); border: 1px solid currentColor; padding: 2px 6px; }
+.members__gone li { background: var(--paper-3); }
+.members__gone .members__who strong { color: var(--ink-3); }
+.members .empty-line { padding: 8px 10px; color: var(--ink-3); font-size: 12.5px; }
+
 .boot-error { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; background: var(--ink); color: var(--paper-2); padding: 10px var(--gutter); font-size: 13px; }
 .boot-error button { border: 1px solid var(--paper-2); padding: 4px 10px; font-size: 12px; }
 

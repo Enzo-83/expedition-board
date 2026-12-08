@@ -161,6 +161,9 @@ window.KS = window.KS || {};
       Object.assign(P('gm-imre', 'Imre', ['tue-eve', 'sat-morn', 'sat-aft', 'sun-morn', 'sun-aft'], []), { gm: true }),
     ];
     if (!asGM) players.push(Object.assign(P('gm-dahl', 'Dahl', ['thu-eve', 'thu-late', 'fri-eve', 'sat-eve', 'sat-late', 'sun-aft', 'sun-eve'], []), { gm: true }));
+    // A player who has left: deactivated below, so the board leaves them out of every count.
+    players.push(P('p-bryn', 'Bryn', ['sat-eve', 'sat-late', 'sun-eve'], [{ id: 'p-bryn-1', name: 'Orrin Vale', level: 2 }]));
+    players.forEach((p, i) => { p.lastSeen = now - (p.uid === 'p-bryn' ? 40 * 24 : (i + 1) * 9) * H; });
     const seat = (uid, idx) => {
       const p = players.find(x => x.uid === uid), c = p.characters[idx];
       return { charId: c.id, uid, name: c.name, level: c.level, owner: p.name };
@@ -182,6 +185,13 @@ window.KS = window.KS || {};
           watching: ['s2'], prefs: { alertOnOpenSeat: true, browserAlerts: false }, readAt: now - 3 * H };
     const mine = idx => { const c = me.characters[idx]; return { charId: c.id, uid: 'local', name: c.name, level: c.level, owner: me.name }; };
     const gmUids = players.filter(p => p.gm).map(p => p.uid).concat(asGM ? ['local'] : []);
+    // The allowlist as a GM sees it in the Players panel. Placeholder addresses: the repo is public.
+    const mail = n => n.toLowerCase().replace(/[^a-z]/g, '') + '@example.com';
+    const members = [{ email: mail(me.name), name: me.name, uid: 'local', ...(asGM ? { gm: true } : {}) }]
+      .concat(players.map(p => ({ email: mail(p.name), name: p.name, uid: p.uid, addedAt: now - 60 * 24 * H,
+        ...(p.gm ? { gm: true } : {}), ...(p.uid === 'p-bryn' ? { inactive: true, inactiveAt: now - 30 * 24 * H } : {}) })))
+      .concat([{ email: 'sol@example.com', name: 'Sol', addedAt: now - 2 * H }]);   // added, never signed in
+    const inactiveUids = ['p-bryn'];
     const dahl = asGM ? { gm: 'Rowan Ashby', gmUid: 'local' } : { gm: 'Dahl', gmUid: 'gm-dahl' };
     const imre = { gm: 'Imre', gmUid: 'gm-imre' };
 
@@ -246,6 +256,6 @@ window.KS = window.KS || {};
       { id: 'i1', no: 1, date: 'Lore Day, 24 Returnwater, Year 149', heads: ['A sample lead headline', 'A second story, sample', 'A third, also sample'],
         pdf: null, cover: null, ts: now - 26 * H, uid: gmUids[0] || 'gm-dahl', author: asGM ? me.name : 'Dahl' },
     ];
-    return { version: 5, me, players, gmUids, sessions, dispatches, announcements, issues };
+    return { version: 5, me, players, gmUids, inactiveUids, members, sessions, dispatches, announcements, issues };
   };
 })(window.KS);

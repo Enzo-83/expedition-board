@@ -45,7 +45,17 @@ window.KS = window.KS || {};
         if (raw) {
           const s = JSON.parse(raw);
           // Boards saved before the Broadsheet have no issues; give them the sample ones.
-          if (s && s.version === 5) { if (!Array.isArray(s.issues)) s.issues = KS.sample(this.opts).issues; return s; }
+          if (s && s.version === 5) {
+            if (!Array.isArray(s.issues)) s.issues = KS.sample(this.opts).issues;
+            // Demo state saved before the Players panel: take the member list from a fresh sample,
+            // with any sample players it names that the saved state never had.
+            if (!Array.isArray(s.members)) {
+              const fresh = KS.sample(this.opts);
+              s.members = fresh.members; s.inactiveUids = fresh.inactiveUids;
+              fresh.players.forEach(p => { if (!s.players.some(x => x.uid === p.uid)) s.players.push(p); });
+            }
+            return s;
+          }
         }
       } catch (e) { /* private mode, blocked storage — fall through to sample */ }
       return KS.sample(this.opts);
@@ -70,6 +80,20 @@ window.KS = window.KS || {};
     async setExceptions(ex) { this.state.me.exceptions = ex; this._emit(); }
     async setCalendarBusy(busy, syncedAt) { this.state.me.gcalBusy = busy || {}; this.state.me.gcalSyncedAt = syncedAt || null; this._emit(); }
     async setCalendarEvent(sessId, eventId) { this._session(sessId).gcalEventId = eventId || null; this._emit(); }
+    async addPlayer(email, name) {
+      if (this.state.members.some(r => r.email === email)) throw new Error(`${email} is already on the list.`);
+      this.state.members.push({ email, name, addedAt: Date.now(), addedBy: this.state.me.uid });
+      this._emit();
+    }
+    async setInactive(email, uid, inactive) {
+      const r = this.state.members.find(x => x.email === email);
+      if (!r) throw new Error('That entry is no longer on the list.');
+      r.inactive = !!inactive; r.inactiveAt = inactive ? Date.now() : null;
+      const set = new Set(this.state.inactiveUids || []);
+      if (uid) { if (inactive) set.add(uid); else set.delete(uid); }
+      this.state.inactiveUids = [...set];
+      this._emit();
+    }
     // The sample board keeps the webhook in this browser only, apart from the board state so a
     // "Reset sample data" never throws it away.
     async getDiscord() { try { return JSON.parse(localStorage.getItem(this.key + ':discord') || 'null'); } catch (e) { return null; } }
